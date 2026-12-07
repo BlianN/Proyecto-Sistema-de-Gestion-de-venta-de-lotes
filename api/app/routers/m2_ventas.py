@@ -100,6 +100,35 @@ def listar_naturales(limite: int = Query(100, ge=1, le=1000), desplazamiento: in
                      (limite, desplazamiento))
 
 
+# -----------------------------------------------------------------------------
+# Búsqueda de clientes por nombre (entregable 6: usa el índice de trigramas)
+# -----------------------------------------------------------------------------
+# La expresión tiene que ser IGUAL a la del índice ix_persona_natural_nombre_trgm
+# (db/06_indices_m2.sql); si no, PostgreSQL no puede usarlo.
+NOMBRE_COMPLETO = "(pn.nombres || ' ' || pn.apellido_paterno || ' ' || COALESCE(pn.apellido_materno, ''))"
+
+
+@router.get("/personas-naturales/buscar", tags=[T_PERS],
+            summary="Buscar clientes por parte del nombre (ILIKE + índice GIN de trigramas)")
+def buscar_naturales(texto: str = Query(min_length=3, description="Al menos 3 letras, ej. 'quispe mam'",
+                                        examples=["Quispe Mam"]),
+                     limite: int = Query(50, ge=1, le=500)):
+    """Encuentra al cliente aunque se escriba solo una parte del nombre o del apellido,
+    sin importar mayúsculas. Sin el índice, PostgreSQL leería todas las personas."""
+    return consultar(
+        f"""
+        SELECT pn.id_persona, {NOMBRE_COMPLETO} AS nombre_completo,
+               pn.tipo_documento, pn.nro_documento, p.telefono, p.correo
+        FROM   persona_natural pn
+        JOIN   persona p ON p.id_persona = pn.id_persona
+        WHERE  {NOMBRE_COMPLETO} ILIKE '%%' || %(texto)s || '%%'
+        ORDER  BY pn.apellido_paterno, pn.apellido_materno, pn.nombres
+        LIMIT  %(limite)s
+        """,
+        {"texto": texto.strip(), "limite": limite},
+    )
+
+
 @router.get("/personas-naturales/{id_persona}", tags=[T_PERS], summary="Ver una persona natural")
 def ver_natural(id_persona: int):
     fila = consultar_uno(_SQL_NATURAL + " WHERE p.id_persona = %s", (id_persona,))
