@@ -1,0 +1,18 @@
+Lote en disputa: Valle Grande, manzana B, lote 3 (id 7, S/ 50,000.00)
+
+10 asesores intentan venderlo al mismo tiempo...
+   Asesor 1: VENDIDO -> venta 21 al cliente 1
+   Asesor 2: HTTP 409 - El lote 7 no está disponible (estado actual: RESERVADO)
+   Asesor 3: HTTP 409 - El lote 7 no está disponible (estado actual: RESERVADO)
+   Asesor 4: HTTP 409 - El lote 7 no está disponible (estado actual: RESERVADO)
+   Asesor 5: HTTP 409 - El lote 7 no está disponible (estado actual: RESERVADO)
+   Asesor 6: HTTP 409 - El lote 7 no está disponible (estado actual: RESERVADO)
+   Asesor 7: HTTP 409 - El lote 7 no está disponible (estado actual: RESERVADO)
+   Asesor 8: HTTP 409 - El lote 7 no está disponible (estado actual: RESERVADO)
+   Asesor 9: HTTP 409 - El lote 7 no está disponible (estado actual: RESERVADO)
+   Asesor 10: HTTP 409 - El lote 7 no está disponible (estado actual: RESERVADO)
+
+   Ventas aceptadas: 1   rechazadas: 9
+   Ventas registradas para el lote: 1   estado del lote: RESERVADO
+
+RESULTADO: TODO CORRECTO: no hubo doble venta
