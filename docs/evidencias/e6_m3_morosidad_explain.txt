@@ -1,0 +1,100 @@
+
+==============================================================
+ Tamaño de la tabla cuota
+==============================================================
+ cuotas_total | no_pagadas | vencidas_sin_pagar 
+--------------+------------+--------------------
+       240092 |      49359 |               5629
+(1 row)
+
+
+==============================================================
+ ANTES: sin el índice ix_cuota_impagas_vencimiento
+==============================================================
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=31.590..31.629 rows=757 loops=1)
+   Sort Key: (min(c.fecha_vencimiento))
+   Sort Method: quicksort  Memory: 66kB
+   Buffers: shared hit=19814 read=288
+   ->  GroupAggregate (actual time=29.708..31.440 rows=757 loops=1)
+         Group Key: c.id_venta
+         Buffers: shared hit=19814 read=288
+         ->  Sort (actual time=29.695..29.958 rows=5629 loops=1)
+               Sort Key: c.id_venta
+               Sort Method: quicksort  Memory: 412kB
+               Buffers: shared hit=19814 read=288
+               ->  Nested Loop Left Join (actual time=0.028..28.701 rows=5629 loops=1)
+                     Filter: ((c.monto - COALESCE((sum(pc.monto_aplicado)), '0'::numeric)) > '0'::numeric)
+                     Buffers: shared hit=19814 read=288
+                     ->  Seq Scan on cuota c (actual time=0.006..18.025 rows=5629 loops=1)
+                           Filter: (((estado_cuota)::text <> 'PAGADA'::text) AND (fecha_vencimiento < CURRENT_DATE))
+                           Rows Removed by Filter: 234463
+                           Buffers: shared hit=3210
+                     ->  Aggregate (actual time=0.001..0.001 rows=1 loops=5629)
+                           Buffers: shared hit=16604 read=288
+                           ->  Nested Loop (actual time=0.001..0.001 rows=0 loops=5629)
+                                 Buffers: shared hit=16604 read=288
+                                 ->  Index Scan using ix_pago_cuota_cuota on pago_cuota pc (actual time=0.001..0.001 rows=0 loops=5629)
+                                       Index Cond: ((id_venta = c.id_venta) AND (nro_cuota = c.nro_cuota))
+                                       Buffers: shared hit=16600 read=288
+                                 ->  Index Scan using pago_pkey on pago p (actual time=0.003..0.003 rows=1 loops=1)
+                                       Index Cond: (id_pago = pc.id_pago)
+                                       Filter: ((estado_recibo)::text = 'EMITIDO'::text)
+                                       Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=254 read=7
+ Planning Time: 0.681 ms
+ Execution Time: 31.705 ms
+(33 rows)
+
+
+==============================================================
+ Se crea el índice parcial
+==============================================================
+ tamano_tabla | tamano_indice_parcial 
+--------------+-----------------------
+ 25 MB        | 1984 kB
+(1 row)
+
+
+==============================================================
+ DESPUÉS: con el índice ix_cuota_impagas_vencimiento
+==============================================================
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=14.643..14.681 rows=757 loops=1)
+   Sort Key: (min(c.fecha_vencimiento))
+   Sort Method: quicksort  Memory: 66kB
+   Buffers: shared hit=16893 read=30
+   ->  GroupAggregate (actual time=12.786..14.497 rows=757 loops=1)
+         Group Key: c.id_venta
+         Buffers: shared hit=16893 read=30
+         ->  Sort (actual time=12.776..13.079 rows=5629 loops=1)
+               Sort Key: c.id_venta
+               Sort Method: quicksort  Memory: 412kB
+               Buffers: shared hit=16893 read=30
+               ->  Nested Loop Left Join (actual time=0.038..11.525 rows=5629 loops=1)
+                     Filter: ((c.monto - COALESCE((sum(pc.monto_aplicado)), '0'::numeric)) > '0'::numeric)
+                     Buffers: shared hit=16893 read=30
+                     ->  Index Only Scan using ix_cuota_impagas_vencimiento on cuota c (actual time=0.023..0.789 rows=5629 loops=1)
+                           Index Cond: (fecha_vencimiento < CURRENT_DATE)
+                           Heap Fetches: 0
+                           Buffers: shared hit=1 read=30
+                     ->  Aggregate (actual time=0.001..0.001 rows=1 loops=5629)
+                           Buffers: shared hit=16892
+                           ->  Nested Loop (actual time=0.001..0.001 rows=0 loops=5629)
+                                 Buffers: shared hit=16892
+                                 ->  Index Scan using ix_pago_cuota_cuota on pago_cuota pc (actual time=0.001..0.001 rows=0 loops=5629)
+                                       Index Cond: ((id_venta = c.id_venta) AND (nro_cuota = c.nro_cuota))
+                                       Buffers: shared hit=16888
+                                 ->  Index Scan using pago_pkey on pago p (actual time=0.009..0.009 rows=1 loops=1)
+                                       Index Cond: (id_pago = pc.id_pago)
+                                       Filter: ((estado_recibo)::text = 'EMITIDO'::text)
+                                       Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=40
+ Planning Time: 0.403 ms
+ Execution Time: 14.843 ms
+(33 rows)
+

@@ -240,6 +240,86 @@ def estado_cuenta(id_venta: int):
     return venta
 
 
+# -----------------------------------------------------------------------------
+# Reporte de morosidad (entregable 6: usa el índice parcial ix_cuota_impagas_vencimiento)
+# -----------------------------------------------------------------------------
+# Listas de morosidad de la inmobiliaria (según la cuota impaga más antigua):
+#   ROJA      desde el primer día de atraso
+#   NEGRA     más de 2 meses de atraso
+#   ABANDONO  más de 5 meses de atraso
+# Alerta de penalidad: ya pasó la fecha de la última cuota y todavía hay saldo.
+SQL_MOROSIDAD = """
+    WITH saldos AS (
+        -- Cuotas vencidas sin pagar (aquí actúa el índice parcial) y lo que falta
+        -- pagar de cada una. LATERAL busca los pagos de CADA cuota por su índice
+        -- (ix_pago_cuota_cuota), en vez de leer completas pago_cuota y pago.
+        SELECT c.id_venta, c.fecha_vencimiento,
+               c.monto - COALESCE(pg.pagado, 0) AS saldo
+        FROM   cuota c
+        LEFT JOIN LATERAL (
+               SELECT SUM(pc.monto_aplicado) AS pagado
+               FROM   pago_cuota pc
+               JOIN   pago p ON p.id_pago = pc.id_pago AND p.estado_recibo = 'EMITIDO'
+               WHERE  pc.id_venta = c.id_venta AND pc.nro_cuota = c.nro_cuota
+        ) pg ON TRUE
+        WHERE  c.estado_cuota <> 'PAGADA'
+          AND  c.fecha_vencimiento < CURRENT_DATE
+    ),
+    por_venta AS (
+        SELECT s.id_venta,
+               COUNT(*)                                AS cuotas_vencidas,
+               SUM(s.saldo)                            AS deuda_vencida,
+               MIN(s.fecha_vencimiento)                AS vencida_desde,
+               CURRENT_DATE - MIN(s.fecha_vencimiento) AS dias_atraso
+        FROM   saldos s
+        WHERE  s.saldo > 0
+        GROUP  BY s.id_venta
+    )
+    SELECT * FROM (
+        SELECT pv.*,
+               CASE WHEN pv.vencida_desde < CURRENT_DATE - INTERVAL '5 months' THEN 'ABANDONO'
+                    WHEN pv.vencida_desde < CURRENT_DATE - INTERVAL '2 months' THEN 'NEGRA'
+                    ELSE 'ROJA' END                 AS lista,
+               (SELECT MAX(c.fecha_vencimiento) FROM cuota c WHERE c.id_venta = v.id_venta)
+                   < CURRENT_DATE                  AS alerta_penalidad,
+               pr.nombre                            AS proyecto,
+               m.codigo || '-' || l.numero          AS lote,
+               v.codigo_oficina,
+               v.id_asesor,
+               (SELECT COALESCE(pn.nombres || ' ' || pn.apellido_paterno, pj.razon_social)
+                FROM   venta_participante vp
+                LEFT JOIN persona_natural  pn ON pn.id_persona = vp.id_persona
+                LEFT JOIN persona_juridica pj ON pj.id_persona = vp.id_persona
+                WHERE  vp.id_venta = v.id_venta AND vp.rol = 'TITULAR') AS titular,
+               (SELECT p.telefono
+                FROM   venta_participante vp JOIN persona p ON p.id_persona = vp.id_persona
+                WHERE  vp.id_venta = v.id_venta AND vp.rol = 'TITULAR') AS telefono
+        FROM   por_venta pv
+        JOIN   venta v     ON v.id_venta = pv.id_venta
+        JOIN   lote l      ON l.id_lote = v.id_lote
+        JOIN   manzana m   ON m.id_manzana = l.id_manzana
+        JOIN   sector s    ON s.id_sector = m.id_sector
+        JOIN   proyecto pr ON pr.id_proyecto = s.id_proyecto
+        WHERE  v.estado_venta = 'ACTIVA'
+          AND  (%(oficina)s::varchar IS NULL OR v.codigo_oficina = %(oficina)s)
+    ) r
+    WHERE  (%(lista)s::varchar IS NULL OR r.lista = %(lista)s)
+    ORDER  BY r.dias_atraso DESC, r.deuda_vencida DESC
+    LIMIT  %(limite)s
+"""
+
+
+@router.get("/morosidad", tags=[T_CUOT],
+            summary="Clientes atrasados: lista ROJA, NEGRA o de ABANDONO y alerta de penalidad")
+def morosidad(lista: str | None = Query(None, pattern="^(ROJA|NEGRA|ABANDONO)$",
+                                        description="ROJA, NEGRA o ABANDONO; vacío = todas"),
+              codigo_oficina: str | None = None,
+              limite: int = Query(200, ge=1, le=5000)):
+    """Una fila por venta atrasada, con la deuda vencida y los días de atraso desde la
+    cuota impaga más antigua. Es el reporte diario de cobranza de la secretaría."""
+    return consultar(SQL_MOROSIDAD, {"lista": lista, "oficina": codigo_oficina, "limite": limite})
+
+
 # =============================================================================
 # PAGO
 # =============================================================================

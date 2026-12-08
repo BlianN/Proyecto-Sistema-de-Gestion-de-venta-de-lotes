@@ -1,0 +1,68 @@
+
+--- Estado inicial ---
+ codigo_oficina | ultimo_nro_recibo 
+----------------+-------------------
+ OFIC-MGG       |                10
+(1 row)
+
+ nro_cuota |  monto  | estado_cuota 
+-----------+---------+--------------
+         4 | 1583.33 | VENCIDA
+         5 | 1583.33 | PENDIENTE
+(2 rows)
+
+
+=== CASO 1: pago correcto -> COMMIT ===
+BEGIN
+UPDATE 1
+Número de recibo tomado: 11
+ id_venta | estado_venta 
+----------+--------------
+       16 | ACTIVA
+(1 row)
+
+INSERT 0 1
+INSERT 0 1
+ fn_recalcular_estado_cuotas 
+-----------------------------
+ 
+(1 row)
+
+COMMIT
+--- Después del COMMIT: el recibo y su aplicación quedaron guardados ---
+ codigo_oficina | ultimo_nro_recibo 
+----------------+-------------------
+ OFIC-MGG       |                11
+(1 row)
+
+ codigo_oficina | nro_recibo | monto  | nro_cuota | monto_aplicado 
+----------------+------------+--------+-----------+----------------
+ OFIC-MGG       |         11 | 500.00 |         4 |         500.00
+(1 row)
+
+ nro_cuota |  monto  | estado_cuota 
+-----------+---------+--------------
+         4 | 1583.33 | PARCIAL
+         5 | 1583.33 | PENDIENTE
+(2 rows)
+
+
+=== CASO 2: falla a mitad de la transacción -> ROLLBACK ===
+BEGIN
+UPDATE 1
+Número de recibo tomado dentro de la transacción: 12
+El siguiente INSERT falla a propósito:
+psql:db/transacciones/e7_pago_en_sql.sql:79: ERROR:  new row for relation "pago" violates check constraint "ck_pago_no_efectivo"
+DETAIL:  Failing row contains (57, OFIC-MGG, 12, 16, null, null, 2026-11-26 20:02:31.289122, CUOTA, 500.00, TRANSFERENCIA, null, EMITIDO).
+ROLLBACK
+--- Después del ROLLBACK: el correlativo volvió a su valor y no quedó recibo ---
+ codigo_oficina | ultimo_nro_recibo 
+----------------+-------------------
+ OFIC-MGG       |                11
+(1 row)
+
+ recibos_con_ese_numero 
+------------------------
+                      0
+(1 row)
+
