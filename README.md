@@ -49,16 +49,25 @@ La primera vez que arranca el contenedor `db`, PostgreSQL ejecuta en orden alfab
 | `02_m2_ventas.sql` | Tablas del módulo 2 y triggers de personas y ventas |
 | `03_m3_cobranza.sql` | Tablas del módulo 3, la FK venta → oficina y las funciones `fn_generar_cronograma` y `fn_recalcular_estado_cuotas` |
 | `04_m4_personal.sql` | Tablas del módulo 4 |
+| `05_auditoria_jsonb.sql` | Entregable 8: tabla `auditoria` en JSONB, trigger genérico e índices GIN |
+| `06_indices_m2.sql` | Entregable 6: índice de trigramas para buscar clientes por nombre |
+| `07_indices_m3.sql` | Entregable 6: índice parcial de cuotas vencidas sin pagar |
 | `11_datos_m1.sql` … `15_datos_m4.sql` | Datos de prueba: 5 proyectos, 35 lotes, 24 personas, 20 ventas, 92 cuotas, 55 recibos, etc. |
 
 Para recrear la base sin Docker, se ejecutan los mismos archivos en ese orden con `psql -f`.
+
+Las subcarpetas `db/optimizacion/` y `db/transacciones/` no se ejecutan solas: son las pruebas de los entregables 6 y 7, y se corren a mano (ver más abajo).
 
 ## Estructura
 
 ```
 ├── docker-compose.yml       PostgreSQL + API (+ pgAdmin opcional)
 ├── .env.example             Variables (puertos y credenciales)
-├── db/                      Scripts SQL: tablas, restricciones, funciones, triggers y datos
+├── db/                      Scripts SQL: tablas, restricciones, funciones, triggers, índices y datos
+│   ├── optimizacion/        Volumen de datos y EXPLAIN antes/después (entregable 6)
+│   └── transacciones/       La transacción de pago en SQL puro (entregable 7)
+├── docs/                    Explicación y evidencias de los entregables 6, 7 y 8
+├── pruebas/                 Pruebas de concurrencia (entregable 7)
 └── api/
     ├── Dockerfile
     ├── requirements.txt     fastapi, uvicorn, psycopg (driver, sin ORM), openpyxl
@@ -86,8 +95,26 @@ Hay **CRUD completo de las 22 tablas** (listar, ver, crear, actualizar y elimina
 | `PUT /pagos/{id}/anular` | 3 | Anula un recibo y recalcula las cuotas, la venta y el lote. |
 | `GET /estado-cuenta/{id_venta}` | 3 | Muestra el cronograma con lo pagado y el saldo de cada cuota. |
 
+Otras consultas:
+
+| Endpoint | Módulo | Qué hace |
+|---|---|---|
+| `GET /morosidad` | 3 | Ventas atrasadas en lista ROJA (desde el primer día), NEGRA (más de 2 meses) o de ABANDONO (más de 5 meses), con la deuda vencida y la alerta de penalidad. |
+| `GET /personas-naturales/buscar?texto=` | 2 | Busca clientes por parte del nombre. |
+| `GET /auditoria/...` | 8 | Historial de cambios de un registro y búsquedas dentro del JSON (`@>`, `?`, `->>`). |
+
 | Código | Cuándo |
 |---|---|
 | **409** | `UNIQUE` o `FOREIGN KEY` |
 | **422** | `CHECK`, `NOT NULL` o reglas de los triggers |
 | **404** | El registro no existe |
+
+## Entregables 6, 7 y 8
+
+| Entregable | Documentación | Cómo probarlo |
+|---|---|---|
+| 6. Optimización (índices) | [`docs/E6_indice_morosidad.md`](docs/E6_indice_morosidad.md)<br>[`docs/E6_indice_busqueda_clientes.md`](docs/E6_indice_busqueda_clientes.md) | Cargar el volumen de datos y ejecutar el `EXPLAIN` de antes y después, con los scripts de `db/optimizacion/` |
+| 7. Transacciones (ACID) | [`docs/E7_transacciones.md`](docs/E7_transacciones.md) | `docker compose exec api python pruebas/concurrencia_pagos.py`<br>`docker compose exec api python pruebas/concurrencia_ventas.py` |
+| 8. JSONB | [`docs/E8_auditoria_jsonb.md`](docs/E8_auditoria_jsonb.md) | Endpoints de la sección **Auditoría (JSONB)** en `/docs` |
+
+Las evidencias obtenidas están en `docs/evidencias/`. Las pruebas agregan datos: para volver a la base original, `docker compose down -v` y luego `docker compose up --build`.
