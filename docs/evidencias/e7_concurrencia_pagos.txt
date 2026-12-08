@@ -1,0 +1,16 @@
+Venta de prueba: 18 (saldo pendiente S/ 18,000.00) - oficina OFIC-MGG
+
+1. AISLAMIENTO: 20 pagos simultáneos de S/ 10.0 en la misma oficina
+   Respuestas HTTP:        [201]  (20 de 20 aceptados)
+   Recibos asignados:      [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+   ¿Sin repetidos?         SÍ
+   ¿Consecutivos 11..30?  SÍ
+   Último recibo de la oficina: 10 -> 30
+
+2. ATOMICIDAD: pagos que fallan DESPUÉS de tomar el número de recibo
+   monto mayor a la deuda (regla de negocio): HTTP 422 - El monto supera la deuda de cuotas: S/ 17800.00
+   transferencia sin cuenta (CHECK ck_pago_no_efectivo): HTTP 422 - new row for relation "pago" violates check constraint "ck_pago_no_efectivo"
+   Último recibo: 30 -> 30   (sin cambio: ROLLBACK correcto)
+   Recibos de la oficina: 30 -> 30   (no quedó ninguno a medias)
+
+RESULTADO: TODO CORRECTO
