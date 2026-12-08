@@ -28,7 +28,9 @@ app = FastAPI(
 
 app.add_exception_handler(psycopg.Error, manejar_error_bd)
 
-for modulo in sorted(pkgutil.iter_modules(routers.__path__), key=lambda m: m.name):
+# Primero los módulos (m1_..., m4_...) y después los demás (auditoria, reportes), para el orden de /docs.
+for modulo in sorted(pkgutil.iter_modules(routers.__path__),
+                     key=lambda m: (not m.name.startswith("m"), m.name)):
     mod = importlib.import_module(f"app.routers.{modulo.name}")
     if hasattr(mod, "router"):
         app.include_router(mod.router)

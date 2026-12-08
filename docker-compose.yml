@@ -34,6 +34,7 @@ services:
       - "${API_PORT:-8000}:8000"
     volumes:
       - ./api/app:/code/app              # los cambios en el código se recargan solos
+      - ./pruebas:/code/pruebas:ro       # pruebas de concurrencia (entregable 7)
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     depends_on:
       db:
