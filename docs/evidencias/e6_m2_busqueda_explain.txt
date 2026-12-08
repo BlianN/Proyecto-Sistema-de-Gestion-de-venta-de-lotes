@@ -1,0 +1,77 @@
+
+==============================================================
+ Tamaño de la tabla persona_natural
+==============================================================
+ personas_naturales 
+--------------------
+             100019
+(1 row)
+
+
+==============================================================
+ ANTES: sin el índice ix_persona_natural_nombre_trgm
+==============================================================
+                                                                                            QUERY PLAN                                                                                             
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=64.256..64.264 rows=50 loops=1)
+   Buffers: shared hit=1407
+   ->  Sort (actual time=64.254..64.258 rows=50 loops=1)
+         Sort Key: pn.apellido_paterno, pn.apellido_materno, pn.nombres
+         Sort Method: top-N heapsort  Memory: 36kB
+         Buffers: shared hit=1407
+         ->  Nested Loop (actual time=0.040..64.029 rows=120 loops=1)
+               Buffers: shared hit=1407
+               ->  Seq Scan on persona_natural pn (actual time=0.033..63.793 rows=120 loops=1)
+                     Filter: ((((((nombres)::text || ' '::text) || (apellido_paterno)::text) || ' '::text) || (COALESCE(apellido_materno, ''::character varying))::text) ~~* '%Quispe Mam%'::text)
+                     Rows Removed by Filter: 99899
+                     Buffers: shared hit=1047
+               ->  Index Scan using persona_pkey on persona p (actual time=0.001..0.001 rows=1 loops=120)
+                     Index Cond: (id_persona = pn.id_persona)
+                     Buffers: shared hit=360
+ Planning:
+   Buffers: shared hit=135
+ Planning Time: 0.340 ms
+ Execution Time: 64.306 ms
+(19 rows)
+
+
+==============================================================
+ Se crea el índice GIN de trigramas
+==============================================================
+psql:db/optimizacion/e6_explain_m2_busqueda.sql:41: NOTICE:  extension "pg_trgm" already exists, skipping
+ tamano_tabla | tamano_indice 
+--------------+---------------
+ 8376 kB      | 3960 kB
+(1 row)
+
+
+==============================================================
+ DESPUÉS: con el índice ix_persona_natural_nombre_trgm
+==============================================================
+                                                                                                 QUERY PLAN                                                                                                  
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=1.895..1.902 rows=50 loops=1)
+   Buffers: shared hit=401
+   ->  Sort (actual time=1.894..1.897 rows=50 loops=1)
+         Sort Key: pn.apellido_paterno, pn.apellido_materno, pn.nombres
+         Sort Method: top-N heapsort  Memory: 36kB
+         Buffers: shared hit=401
+         ->  Nested Loop (actual time=1.311..1.662 rows=120 loops=1)
+               Buffers: shared hit=401
+               ->  Bitmap Heap Scan on persona_natural pn (actual time=1.303..1.496 rows=120 loops=1)
+                     Recheck Cond: ((((((nombres)::text || ' '::text) || (apellido_paterno)::text) || ' '::text) || (COALESCE(apellido_materno, ''::character varying))::text) ~~* '%Quispe Mam%'::text)
+                     Rows Removed by Index Recheck: 120
+                     Heap Blocks: exact=11
+                     Buffers: shared hit=41
+                     ->  Bitmap Index Scan on ix_persona_natural_nombre_trgm (actual time=1.290..1.291 rows=240 loops=1)
+                           Index Cond: ((((((nombres)::text || ' '::text) || (apellido_paterno)::text) || ' '::text) || (COALESCE(apellido_materno, ''::character varying))::text) ~~* '%Quispe Mam%'::text)
+                           Buffers: shared hit=30
+               ->  Index Scan using persona_pkey on persona p (actual time=0.001..0.001 rows=1 loops=120)
+                     Index Cond: (id_persona = pn.id_persona)
+                     Buffers: shared hit=360
+ Planning:
+   Buffers: shared hit=51
+ Planning Time: 0.410 ms
+ Execution Time: 1.937 ms
+(23 rows)
+
