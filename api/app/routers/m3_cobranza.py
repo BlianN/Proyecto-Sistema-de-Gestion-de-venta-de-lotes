@@ -8,6 +8,7 @@ pago_comision, más los procesos que tocan varias tablas:
   * PUT  /pagos/{id}/anular       -> pago + cuota + venta + lote
   * GET  /estado-cuenta/{id_venta}-> cronograma con lo pagado y el saldo de cada cuota
 """
+from datetime import date
 from decimal import Decimal
 
 from typing import Annotated
@@ -15,6 +16,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, HTTPException, Query
 
 from app.db import conectar, consultar, consultar_uno, exigir, transaccion
+from app.exportar import exportar
 from app.schemas.m3 import (EJEMPLO_PAGO, ComisionIn, CuentaBancariaIn, CuotaActualizarIn, CuotaIn,
                             MontoAplicadoIn, OficinaIn, PagoComisionIn, PagoCuotaIn, PagoIn,
                             PagoNuevoIn)
@@ -274,6 +276,8 @@ SQL_MOROSIDAD = """
         FROM   saldos s
         WHERE  s.saldo > 0
         GROUP  BY s.id_venta
+        HAVING COUNT(*)     >= %(min_cuotas)s
+           AND SUM(s.saldo) >= %(deuda_minima)s
     )
     SELECT * FROM (
         SELECT pv.*,
@@ -309,15 +313,50 @@ SQL_MOROSIDAD = """
 """
 
 
-@router.get("/morosidad", tags=[T_CUOT],
-            summary="Clientes atrasados: lista ROJA, NEGRA o de ABANDONO y alerta de penalidad")
+COLUMNAS_MOROSIDAD = {
+    "id_venta": "Venta",
+    "proyecto": "Proyecto",
+    "lote": "Lote",
+    "titular": "Titular",
+    "telefono": "Teléfono",
+    "codigo_oficina": "Oficina",
+    "lista": "Lista",
+    "cuotas_vencidas": "Cuotas vencidas",
+    "deuda_vencida": "Deuda vencida (S/)",
+    "vencida_desde": "Vencida desde",
+    "dias_atraso": "Días de atraso",
+    "alerta_penalidad": "Alerta de penalidad",
+}
+
+
+@router.get("/morosidad", tags=["Reportes"],
+            summary="Morosidad: listas ROJA, NEGRA y ABANDONO (GROUP BY + HAVING), exportable a CSV o Excel")
 def morosidad(lista: str | None = Query(None, pattern="^(ROJA|NEGRA|ABANDONO)$",
                                         description="ROJA, NEGRA o ABANDONO; vacío = todas"),
               codigo_oficina: str | None = None,
-              limite: int = Query(200, ge=1, le=5000)):
+              min_cuotas_vencidas: int = Query(1, ge=1, description="HAVING: ventas con al menos "
+                                                                    "esta cantidad de cuotas vencidas"),
+              deuda_minima: Decimal = Query(Decimal("0"), ge=0, description="HAVING: ventas que deben "
+                                                                             "al menos este monto vencido"),
+              limite: int = Query(200, ge=1, le=50000),
+              formato: str = Query("json", pattern="^(json|csv|xlsx)$", description="json, csv o xlsx")):
     """Una fila por venta atrasada, con la deuda vencida y los días de atraso desde la
-    cuota impaga más antigua. Es el reporte diario de cobranza de la secretaría."""
-    return consultar(SQL_MOROSIDAD, {"lista": lista, "oficina": codigo_oficina, "limite": limite})
+    cuota impaga más antigua. Es el reporte diario de cobranza de la secretaría.
+    Agrupa las cuotas vencidas por venta (GROUP BY) y se queda con las que cumplen
+    los mínimos (HAVING). Con `formato=csv` o `formato=xlsx` devuelve un archivo."""
+    filas = consultar(SQL_MOROSIDAD, {"lista": lista, "oficina": codigo_oficina, "limite": limite,
+                                      "min_cuotas": min_cuotas_vencidas, "deuda_minima": deuda_minima})
+    if formato != "json":
+        for f in filas:
+            f["alerta_penalidad"] = "Sí" if f["alerta_penalidad"] else "No"
+    return exportar(
+        filas, COLUMNAS_MOROSIDAD, formato, f"morosidad_{date.today()}",
+        titulo="Morosidad",
+        parametros=[("Lista", lista), ("Oficina", codigo_oficina),
+                    ("Mínimo de cuotas vencidas (HAVING)", min_cuotas_vencidas),
+                    ("Deuda mínima S/ (HAVING)", deuda_minima)],
+        sumables={"cuotas_vencidas", "deuda_vencida"},
+    )
 
 
 # =============================================================================
