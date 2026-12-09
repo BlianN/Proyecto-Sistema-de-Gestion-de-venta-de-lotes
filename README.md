@@ -95,11 +95,18 @@ Hay **CRUD completo de las 22 tablas** (listar, ver, crear, actualizar y elimina
 | `PUT /pagos/{id}/anular` | 3 | Anula un recibo y recalcula las cuotas, la venta y el lote. |
 | `GET /estado-cuenta/{id_venta}` | 3 | Muestra el cronograma con lo pagado y el saldo de cada cuota. |
 
+Reportes con `GROUP BY` y `HAVING`. Los tres se exportan con `formato=json`, `formato=csv` o `formato=xlsx` (Excel con fila de totales y hoja de parámetros):
+
+| Endpoint | Módulo | Tablas que une | Qué agrupa | `HAVING` |
+|---|---|---|---|---|
+| `GET /reportes/ventas-por-asesor` | 2 | 8 | Ventas por proyecto y asesor: cantidad, monto vendido, descuentos y ticket promedio | Asesores con al menos `min_ventas` ventas |
+| `GET /morosidad` | 3 | 8 | Cuotas vencidas por venta: deuda, días de atraso y lista ROJA (desde el primer día), NEGRA (más de 2 meses) o de ABANDONO (más de 5 meses) | Ventas con al menos `min_cuotas_vencidas` cuotas y `deuda_minima` |
+| `GET /reportes/planilla` | 4 | 4 | Sueldos pagados por mes y oficina, comparados con el sueldo vigente | Oficinas cuyo total del mes llega a `monto_minimo` |
+
 Otras consultas:
 
 | Endpoint | Módulo | Qué hace |
 |---|---|---|
-| `GET /morosidad` | 3 | Ventas atrasadas en lista ROJA (desde el primer día), NEGRA (más de 2 meses) o de ABANDONO (más de 5 meses), con la deuda vencida y la alerta de penalidad. |
 | `GET /personas-naturales/buscar?texto=` | 2 | Busca clientes por parte del nombre. |
 | `GET /auditoria/...` | 8 | Historial de cambios de un registro y búsquedas dentro del JSON (`@>`, `?`, `->>`). |
 
