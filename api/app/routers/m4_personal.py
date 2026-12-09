@@ -5,11 +5,13 @@ CRUD de empleado, sueldo y pago_sueldo, más dos procesos que tocan varias tabla
   * POST /empleados/completo      -> persona + persona_natural + empleado + sueldo
   * PUT  /empleados/{id}/sueldo   -> cierra el sueldo vigente y abre uno nuevo
 """
+from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Query
 
 from app.db import consultar, consultar_uno, exigir, transaccion
+from app.exportar import exportar
 from app.schemas.m4 import EJEMPLO_EMPLEADO_COMPLETO, CambioSueldoIn, EmpleadoCompletoIn, EmpleadoIn, PagoSueldoIn, SueldoIn
 
 router = APIRouter()
@@ -290,3 +292,71 @@ def actualizar_pago_sueldo(id_pago_sueldo: int, datos: PagoSueldoIn):
 def eliminar_pago_sueldo(id_pago_sueldo: int):
     fila = consultar_uno("DELETE FROM pago_sueldo WHERE id_pago_sueldo = %s RETURNING *", (id_pago_sueldo,))
     return {"eliminado": exigir(fila, "Pago de sueldo", id_pago_sueldo)}
+
+
+# =============================================================================
+# REPORTE: planilla pagada por oficina y mes (GROUP BY + HAVING, exportable)
+# =============================================================================
+SQL_PLANILLA = """
+    SELECT ps.periodo,
+           o.nombre                                          AS oficina,
+           COUNT(DISTINCT ps.id_empleado)                    AS empleados_pagados,
+           COUNT(*) FILTER (WHERE e.id_proyecto IS NOT NULL) AS asignados_a_proyecto,
+           SUM(ps.monto)                                     AS total_pagado,
+           SUM(s.monto_mensual)                              AS total_segun_sueldo,
+           SUM(ps.monto) - SUM(s.monto_mensual)              AS diferencia,
+           ROUND(AVG(ps.monto), 2)                           AS pago_promedio,
+           MAX(ps.monto)                                     AS pago_maximo,
+           COUNT(*) FILTER (WHERE ps.medio_pago = 'EFECTIVO') AS pagos_en_efectivo
+    FROM   pago_sueldo ps
+    JOIN   empleado e ON e.id_empleado    = ps.id_empleado
+    JOIN   oficina  o ON o.codigo_oficina = e.codigo_oficina
+    -- El sueldo que tenía el empleado ese mes (vigente al último día del periodo).
+    LEFT JOIN sueldo s
+           ON s.id_empleado = ps.id_empleado
+          AND (to_date(ps.periodo, 'YYYY-MM') + INTERVAL '1 month - 1 day')::date
+              BETWEEN s.fecha_inicio AND COALESCE(s.fecha_fin, DATE '9999-12-31')
+    WHERE  (%(desde)s::varchar IS NULL OR ps.periodo >= %(desde)s)
+      AND  (%(hasta)s::varchar IS NULL OR ps.periodo <= %(hasta)s)
+    GROUP  BY ps.periodo, o.codigo_oficina, o.nombre
+    HAVING SUM(ps.monto) >= %(monto_minimo)s
+    ORDER  BY ps.periodo DESC, total_pagado DESC
+"""
+
+COLUMNAS_PLANILLA = {
+    "periodo": "Periodo",
+    "oficina": "Oficina",
+    "empleados_pagados": "Empleados pagados",
+    "asignados_a_proyecto": "Asignados a un proyecto",
+    "total_pagado": "Total pagado (S/)",
+    "total_segun_sueldo": "Total según sueldo (S/)",
+    "diferencia": "Diferencia (S/)",
+    "pago_promedio": "Pago promedio (S/)",
+    "pago_maximo": "Pago máximo (S/)",
+    "pagos_en_efectivo": "Pagos en efectivo",
+}
+
+PERIODO = "^[0-9]{4}-(0[1-9]|1[0-2])$"
+
+
+@router.get("/reportes/planilla", tags=["Reportes"],
+            summary="Planilla pagada por oficina y mes (GROUP BY + HAVING), exportable a CSV o Excel")
+def reporte_planilla(desde: str | None = Query(None, pattern=PERIODO, description="Periodo inicial, ej. 2026-09"),
+                     hasta: str | None = Query(None, pattern=PERIODO, description="Periodo final, ej. 2026-10"),
+                     monto_minimo: Decimal = Query(Decimal("0"), ge=0,
+                                                   description="HAVING: solo oficinas cuyo total pagado "
+                                                               "en el mes llega a este monto"),
+                     formato: str = Query("json", pattern="^(json|csv|xlsx)$", description="json, csv o xlsx")):
+    """Une los pagos de sueldo con el empleado, su oficina y el sueldo que le
+    correspondía ese mes, y agrupa por mes y oficina. La columna diferencia muestra
+    si se pagó más o menos que lo que dice el sueldo vigente (adelantos, descuentos)."""
+    if desde and hasta and desde > hasta:
+        raise HTTPException(422, "'desde' no puede ser posterior a 'hasta'")
+    filas = consultar(SQL_PLANILLA, {"desde": desde, "hasta": hasta, "monto_minimo": monto_minimo})
+    return exportar(
+        filas, COLUMNAS_PLANILLA, formato, f"planilla_{desde or 'inicio'}_{hasta or 'fin'}",
+        titulo="Planilla por oficina",
+        parametros=[("Desde", desde), ("Hasta", hasta), ("Monto mínimo S/ (HAVING)", monto_minimo)],
+        sumables={"total_pagado", "total_segun_sueldo", "diferencia", "pagos_en_efectivo"},
+    )
+
